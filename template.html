@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DNA double helix explorer</title>
+<meta name="description" content="An interactive 3D model of a DNA double helix built from the real beta-globin gene. Rotate, pan and zoom with the mouse, click any base pair to fly in and see phosphates, sugars, bases and hydrogen bonds labelled. A compare mode lines up two species side by side, highlights every differing base and reports similarity, like a genome browser crossed with a molecular model viewer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm lab instrument, precise and curious, never cute.
+   IDEA: a molecular-model viewer on a dark bench, with a genome-browser sequence track underneath.
+   PICTURE: the live 3D helix itself, large, bases in the four classic nucleotide colours.
+   COLOUR and TYPE: dark stage #0d0f13, A red, T amber, G blue, C teal, magenta for differences; Instrument Sans + JetBrains Mono for sequences.
+   LAYOUT: toolbar, stage with side panel, sequence track band, data sources band. Stacks under 900px. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#15171b);--ink:light-dark(#14161a,#eceef1);--mute:light-dark(#5d636c,#9aa1ab);--line:light-dark(#e3e5e8,#2a2e35);--card:light-dark(#f6f7f8,#1c1f24);--stage:#0d0f13;
+--A:#ef4d3c;--T:#f5b83d;--G:#3d7bff;--C:#22c3a6;--X:#ff2e88;--P:#f08a24;--S:#b8bfcb}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1400px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,42px);line-height:1.05;margin:0;text-wrap:balance;font-weight:700;letter-spacing:-.01em}
+h2{font-size:22px;line-height:1.2;margin:0 0 12px}
+.sub{color:var(--mute);margin:6px 0 0;max-width:70ch}
+.top{display:flex;flex-wrap:wrap;gap:16px 28px;align-items:end;justify-content:space-between;padding-bottom:16px}
+.ctrls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;background:var(--card)}
+.seg button{border:0;background:none;color:var(--ink);font:600 15px/1 inherit;padding:0 16px;height:38px;border-radius:7px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+select,.btn{font:500 16px/1 inherit;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 12px;cursor:pointer}
+.btn{font-size:15px;font-weight:600}
+:focus-visible{outline:3px solid var(--G);outline-offset:2px}
+label.sel{display:flex;flex-direction:column;font-size:13px;color:var(--mute);gap:3px}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px}
+#stage{position:relative;background:var(--stage);border-radius:16px;overflow:hidden;height:min(74vh,700px);min-height:440px;cursor:grab;touch-action:none}
+#stage:active{cursor:grabbing}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hud{position:absolute;left:12px;bottom:12px;right:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;pointer-events:none}
+.hud>*{pointer-events:auto}
+.hud .btn{height:40px;background:rgba(20,23,28,.82);color:#eceef1;border-color:#2d323a;backdrop-filter:blur(6px)}
+.scrub{flex:1 1 200px;display:flex;align-items:center;gap:10px;background:rgba(20,23,28,.82);border:1px solid #2d323a;border-radius:10px;padding:0 12px;height:40px;color:#c4c9d1;font-size:13px}
+.scrub input{flex:1;accent-color:var(--X)}
+.hint{position:absolute;top:12px;left:12px;color:#aeb4bd;font-size:13px;background:rgba(20,23,28,.7);padding:6px 10px;border-radius:8px;pointer-events:none;max-width:calc(100% - 24px)}
+.tag{position:absolute;top:0;left:0;pointer-events:none;color:#fff;font-size:13px;font-weight:600;white-space:nowrap;transform:translate(0,-50%);background:rgba(13,15,19,.78);border:1px solid #3a404a;padding:3px 8px;border-radius:6px}
+.tag.L{transform:translate(-100%,-50%)}
+#lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.tag.sp{font-size:15px;color:#dfe3e8;background:none;border:0}
+#tip{position:absolute;pointer-events:none;background:#fff;color:#111;font-size:13px;padding:6px 9px;border-radius:7px;box-shadow:0 4px 14px rgba(0,0,0,.35);display:none;white-space:nowrap;z-index:3}
+aside{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;overflow:auto;max-height:min(74vh,700px);min-height:440px}
+aside h3{font-size:13px;color:var(--mute);font-weight:600;margin:18px 0 6px}
+.big{font-size:44px;line-height:1;font-weight:700;letter-spacing:-.02em}
+.pair{display:flex;align-items:center;gap:10px;font:700 34px/1 "JetBrains Mono",monospace;margin:6px 0 4px}
+.pair .hb{font-size:14px;color:var(--mute);font-family:"Instrument Sans",system-ui,sans-serif;font-weight:500}
+.b{display:inline-grid;place-items:center;width:1.3em;height:1.3em;border-radius:6px;color:#111}
+.bA{background:var(--A)}.bT{background:var(--T)}.bG{background:var(--G);color:#fff}.bC{background:var(--C)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:8px 0;font-size:15px}
+dt{color:var(--mute)}dd{margin:0}
+.codon{font:600 17px "JetBrains Mono",monospace;letter-spacing:.06em}
+.codon u{text-decoration:none;border-bottom:3px solid var(--X)}
+.verdict{border-radius:10px;padding:10px 12px;margin:10px 0;font-size:15px;background:light-dark(#eef7f1,#16261d)}
+.verdict.d{background:light-dark(#fdeef5,#2c1621)}
+.legend{display:grid;gap:8px;font-size:14px;margin:6px 0 0;padding:0;list-style:none}
+.legend li{display:grid;grid-template-columns:18px 1fr;gap:10px;align-items:start}
+.dot{width:14px;height:14px;border-radius:50%;margin-top:4px}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.stat{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.stat b{display:block;font-size:22px;line-height:1.1}.stat span{font-size:13px;color:var(--mute)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font:600 13px "JetBrains Mono",monospace;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:7px;padding:6px 8px;cursor:pointer;min-height:32px}
+.chip:hover{border-color:var(--X)}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:8px 0 2px}.bar i{display:block;height:100%;background:var(--C)}
+.track{font:15px/1 "JetBrains Mono",monospace;overflow-x:auto;padding-bottom:6px}
+.row{display:flex;align-items:flex-start;gap:12px;margin:0 0 14px;white-space:nowrap}
+.row .n{width:3.2em;text-align:right;color:var(--mute);font-size:12px;padding-top:4px;flex:none}
+.lines{display:grid;gap:2px}
+.ln{display:flex;align-items:center}
+.ln .who{width:4.6em;font:600 11px "Instrument Sans",system-ui,sans-serif;color:var(--mute);flex:none}
+.s{display:inline-block;width:1.05em;text-align:center;padding:3px 0;cursor:pointer;border-radius:3px}
+.s.c3{margin-right:.45em}
+.s.A{color:var(--A)}.s.T{color:light-dark(#b07b00,var(--T))}.s.G{color:var(--G)}.s.C{color:light-dark(#0f8f78,var(--C))}
+.s.x{background:var(--X);color:#fff;font-weight:600}
+.s.m{opacity:.55}
+.s.on{outline:2px solid var(--ink);outline-offset:-1px}
+.mk{color:var(--X);font-size:11px;height:10px}
+.src{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;font-size:15px}
+.src div{border-top:2px solid var(--line);padding-top:10px}
+.src a{color:var(--G)}
+.small{font-size:13px;color:var(--mute)}
+.load{position:absolute;inset:0;display:grid;place-items:center;color:#aeb4bd;font-size:15px}
+@media(max-width:900px){.main{grid-template-columns:minmax(0,1fr)}aside{max-height:none;min-height:0}#stage{height:62vh;min-height:380px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="band wrap">
+  <div class="top">
+    <div>
+      <h1>The beta-globin gene, base by base</h1>
+      <p class="sub">A 3D model of the real DNA that codes for part of your hemoglobin. Drag to rotate, scroll to zoom, right-drag to pan. Click any rung of the ladder to fly in and see what it is made of.</p>
+    </div>
+    <div class="ctrls">
+      <div class="seg" role="group" aria-label="Mode">
+        <button id="mExplore" aria-pressed="true">Explore</button>
+        <button id="mCompare" aria-pressed="false">Compare species</button>
+      </div>
+      <label class="sel" id="lA"><span id="lAt">Species</span><select id="spA"></select></label>
+      <label class="sel" id="lB" hidden><span>Compare with</span><select id="spB"></select></label>
+    </div>
+  </div>
+  <div class="main">
+    <div id="stage">
+      <div class="load" id="load">Loading the 3D viewer…</div>
+      <div class="hint" id="hint">Click a base pair to zoom in</div>
+      <svg id="lines"></svg><div id="tags"></div>
+      <div id="tip"></div>
+      <div class="hud">
+        <button class="btn" id="bFit">Whole gene</button>
+        <button class="btn" id="bBack" hidden>Zoom back out</button>
+        <div class="scrub"><span>Slide along</span><input type="range" id="scrub" min="1" max="444" value="1" aria-label="Move along the gene"><span id="scrubN">bp 1</span></div>
+      </div>
+    </div>
+    <aside id="panel" aria-live="polite"></aside>
+  </div>
+</div>
+<div class="band wrap" style="padding-top:0">
+  <h2 id="trackT">Coding sequence</h2>
+  <p class="small" id="trackS" style="margin:-6px 0 12px"></p>
+  <div class="track" id="track"></div>
+</div>
+<div class="band wrap" style="padding-top:0">
+  <h2>Where the sequences come from</h2>
+  <div class="src" id="src"></div>
+  <p class="small" style="margin-top:14px">Sequences are the complete protein-coding regions (CDS, 444 bases, start codon to stop codon) downloaded from NCBI RefSeq. The sickle-cell sequence is the human reference with its one known change applied. The 3D shape is an idealised B-form helix (10.5 base pairs per turn, 3.4 Å rise) drawn to scale, with atoms simplified to rings and spheres.</p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const SEQ = __SEQS__;
+const SP = {
+  human:{name:'Human',latin:'Homo sapiens',gene:'HBB',acc:'NM_000518.5',seq:SEQ.H,note:'Reference human beta-globin mRNA, coding region 51..494.'},
+  chimp:{name:'Chimpanzee',latin:'Pan troglodytes',gene:'HBB',acc:'XM_508242.5',seq:SEQ.C,note:'Chimpanzee beta-globin, coding region 62..505 (RefSeq model).'},
+  mouse:{name:'Mouse',latin:'Mus musculus',gene:'Hbb-bt',acc:'NM_008220.5',seq:SEQ.M,note:'Mouse adult beta-globin (beta-t chain), coding region 55..498.'},
+  hbs:{name:'Human, sickle-cell',latin:'Homo sapiens, HbS allele',gene:'HBB c.20A>T',acc:'NM_000518.5',seq:SEQ.S,note:'Human reference with the single A→T change that causes sickle-cell disease (Glu6Val).'}
+};
+const N = 444, COMP = {A:'T',T:'A',G:'C',C:'G'}, NAME = {A:'Adenine',T:'Thymine',G:'Guanine',C:'Cytosine'};
+const PUR = b => b==='A'||b==='G';
+const AA1 = 'FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG';
+const AA3 = {A:'Ala',R:'Arg',N:'Asn',D:'Asp',C:'Cys',Q:'Gln',E:'Glu',G:'Gly',H:'His',I:'Ile',L:'Leu',K:'Lys',M:'Met',F:'Phe',P:'Pro',S:'Ser',T:'Thr',W:'Trp',Y:'Tyr',V:'Val','*':'Stop'};
+const AAN = {A:'Alanine',R:'Arginine',N:'Asparagine',D:'Aspartic acid',C:'Cysteine',Q:'Glutamine',E:'Glutamic acid',G:'Glycine',H:'Histidine',I:'Isoleucine',L:'Leucine',K:'Lysine',M:'Methionine',F:'Phenylalanine',P:'Proline',S:'Serine',T:'Threonine',W:'Tryptophan',Y:'Tyrosine',V:'Valine','*':'Stop codon'};
+const tr = c => {const k='TCAG';return AA1[k.indexOf(c[0])*16+k.indexOf(c[1])*4+k.indexOf(c[2])]};
+const codonOf = (s,i) => {const k=Math.floor(i/3);return {k, c:s.substr(k*3,3), off:i%3}};
+const resLabel = k => k===0 ? 'start codon' : (k===N/3-1 ? 'stop codon' : 'β-chain residue '+k);
+const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const st = {mode:'explore', a:'human', b:'mouse', sel:null};
+const $ = id => document.getElementById(id);
+for (const s of ['spA','spB']) $(s).innerHTML = Object.entries(SP).map(([k,v])=>`<option value="${k}">${v.name}</option>`).join('');
+$('spA').value = st.a; $('spB').value = st.b;
+
+function diffs(){const A=SP[st.a].seq,B=SP[st.b].seq,d=[];for(let i=0;i<N;i++)if(A[i]!==B[i])d.push(i);return d}
+function compareStats(){
+  const A=SP[st.a].seq,B=SP[st.b].seq,d=diffs();let ts=0;
+  for(const i of d){const p=PUR(A[i])===PUR(B[i]);if(p)ts++}
+  const cod=[];for(let k=0;k<N/3;k++){const ca=A.substr(k*3,3),cb=B.substr(k*3,3);if(ca!==cb)cod.push({k,ca,cb,aa:tr(ca),ab:tr(cb)})}
+  const ns=cod.filter(c=>c.aa!==c.ab);
+  return {d,ts,tv:d.length-ts,cod,ns,sim:100*(N-d.length)/N,aaSim:100*(N/3-ns.length)/(N/3)};
+}
+
+/* ---------- 3D ---------- */
+const stage=$('stage');
+const R=8.5, RP=10, RISE=3.4, TW=2*Math.PI/10.5, PHI=140*Math.PI/180;
+const COL={A:0xef4d3c,T:0xf5b83d,G:0x3d7bff,C:0x22c3a6,P:0xf08a24,S:0xb8bfcb,X:0xff2e88,O:0xe5484d};
+const OFF=22; // helix offset in compare mode
+let renderer,scene,camera,controls,helices=[],detail=null,marks=null;
+const X=new THREE.Vector3(1,0,0);
+const xAt=i=>(i-(N-1)/2)*RISE;
+function pts(i,strand,yo){
+  const th=i*TW+(strand?PHI:0), x=xAt(i);
+  const S=new THREE.Vector3(x,yo+R*Math.cos(th),R*Math.sin(th));
+  const ph=th+TW/2*(strand?-1:1)+ (strand?TW:0);
+  return {S,th};
+}
+function S_(i,s,yo){const th=i*TW+(s?PHI:0);return new THREE.Vector3(xAt(i),yo+R*Math.cos(th),R*Math.sin(th))}
+function P_(i,s,yo){const th=i*TW+TW/2+(s?PHI:0);return new THREE.Vector3(xAt(i)+RISE/2,yo+RP*Math.cos(th),RP*Math.sin(th))}
+function frac(b){return PUR(b)?0.54:0.38}
+
+const gSph=new THREE.SphereGeometry(1,14,10), gCyl=new THREE.CylinderGeometry(1,1,1,10);
+const Y=new THREE.Vector3(0,1,0), tmpM=new THREE.Matrix4(), tmpQ=new THREE.Quaternion(), tmpV=new THREE.Vector3(), ZERO=new THREE.Matrix4().makeScale(0,0,0);
+function cylM(a,b,r){const d=tmpV.subVectors(b,a);const L=d.length();tmpQ.setFromUnitVectors(Y,d.clone().normalize());return new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(.5),tmpQ,new THREE.Vector3(r,L,r))}
+function sphM(p,r){return new THREE.Matrix4().compose(p,new THREE.Quaternion(),new THREE.Vector3(r,r,r))}
+const grey=new THREE.Color(0x4a5059);
+
+function buildHelix(seq,yo,hl,idx){
+  const g=new THREE.Group();
+  const mat=()=>new THREE.MeshStandardMaterial({color:0xffffff,roughness:.45,metalness:.05});
+  const bases=new THREE.InstancedMesh(gCyl,mat(),N*2), sug=new THREE.InstancedMesh(gSph,mat(),N*2), pho=new THREE.InstancedMesh(gSph,mat(),N*2), bb=new THREE.InstancedMesh(gCyl,mat(),N*4);
+  const c=new THREE.Color();
+  for(let i=0;i<N;i++){
+    const b1=seq[i],b2=COMP[b1],s1=S_(i,0,yo),s2=S_(i,1,yo),D=s1.distanceTo(s2),u=s2.clone().sub(s1).normalize();
+    const f1=frac(b1),f2=frac(b2);
+    bases.setMatrixAt(2*i,cylM(s1,s1.clone().addScaledVector(u,f1*D),.75));
+    bases.setMatrixAt(2*i+1,cylM(s2,s2.clone().addScaledVector(u,-f2*D),.75));
+    const dim=hl&&!hl.has(i);
+    c.set(COL[b1]);if(dim)c.lerp(grey,.72);bases.setColorAt(2*i,c);
+    c.set(COL[b2]);if(dim)c.lerp(grey,.72);bases.setColorAt(2*i+1,c);
+    sug.setMatrixAt(2*i,sphM(s1,1.15));sug.setMatrixAt(2*i+1,sphM(s2,1.15));
+    c.set(COL.S);sug.setColorAt(2*i,c);sug.setColorAt(2*i+1,c);
+    for(let s=0;s<2;s++){
+      if(i<N-1){const p=P_(i,s,yo);pho.setMatrixAt(2*i+s,sphM(p,1.35));c.set(COL.P);pho.setColorAt(2*i+s,c);
+        bb.setMatrixAt(4*i+2*s,cylM(S_(i,s,yo),p,.42));bb.setMatrixAt(4*i+2*s+1,cylM(p,S_(i+1,s,yo),.42));c.set(0x8d95a1);bb.setColorAt(4*i+2*s,c);bb.setColorAt(4*i+2*s+1,c);}
+      else{pho.setMatrixAt(2*i+s,ZERO);bb.setMatrixAt(4*i+2*s,ZERO);bb.setMatrixAt(4*i+2*s+1,ZERO);c.set(0);pho.setColorAt(2*i+s,c);bb.setColorAt(4*i+2*s,c);bb.setColorAt(4*i+2*s+1,c)}
+    }
+  }
+  const meshes={bases,sug,pho,bb};
+  for(const m of Object.values(meshes)){m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true;m.userData.h=idx;g.add(m)}
+  const orig={};for(const[k,m]of Object.entries(meshes))orig[k]=m.instanceMatrix.array.slice();
+  return {g,seq,yo,meshes,orig};
+}
+function hideRange(h,a,b){
+  const restore=k=>{h.meshes[k].instanceMatrix.array.set(h.orig[k]);};
+  for(const k in h.meshes)restore(k);
+  if(a!=null)for(let i=a;i<=b;i++){
+    for(const j of[2*i,2*i+1]){h.meshes.bases.setMatrixAt(j,ZERO);h.meshes.sug.setMatrixAt(j,ZERO)}
+    if(i<b)for(const j of[2*i,2*i+1])h.meshes.pho.setMatrixAt(j,ZERO);
+    if(i<b)for(let j=4*i;j<4*i+4;j++)h.meshes.bb.setMatrixAt(j,ZERO);
+  }
+  for(const k in h.meshes)h.meshes[k].instanceMatrix.needsUpdate=true;
+}
+
+/* detailed atoms-level-ish model around a base pair */
+function hexShape(cx,r,rot){const s=new THREE.Shape();for(let k=0;k<6;k++){const a=rot+k*Math.PI/3;const p=[cx+r*Math.cos(a),r*Math.sin(a)];k?s.lineTo(...p):s.moveTo(...p)}s.closePath();return s}
+function pentShape(cx,rp,rot){const s=new THREE.Shape();for(let k=0;k<5;k++){const a=rot+k*2*Math.PI/5;const p=[cx+rp*Math.cos(a),rp*Math.sin(a)];k?s.lineTo(...p):s.moveTo(...p)}s.closePath();return s}
+function baseShapes(b,len){
+  if(!PUR(b)){const r=len/(2*Math.cos(Math.PI/6));return [hexShape(len/2,r,Math.PI/6)]}
+  const r=len/3.271, c6=len-r*Math.cos(Math.PI/6), left=c6-r*Math.cos(Math.PI/6), rp=r/(2*Math.sin(Math.PI/5)), ap=rp*Math.cos(Math.PI/5);
+  return [hexShape(c6,r,Math.PI/6),pentShape(left-ap,rp,Math.PI/5)];
+}
+const dGeoms=[];
+function std(c,o){return new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.4,metalness:.05},o||{}))}
+function addMesh(g,geo,mat,h,i){const m=new THREE.Mesh(geo,mat);m.userData={h,i};g.add(m);dGeoms.push(geo);return m}
+function buildDetail(h,hi,a,b,sel){
+  const g=new THREE.Group(),yo=h.yo;
+  const mP=std(COL.P),mO=std(COL.O),mS=std(COL.S),mB=std(0x8d95a1),mH=new THREE.MeshBasicMaterial({color:0xffffff});
+  for(let i=a;i<=b;i++){
+    const b1=h.seq[i];
+    for(let s=0;s<2;s++){
+      const bs=s?COMP[b1]:b1, S=S_(i,s,yo), O=S_(i,1-s,yo), D=S.distanceTo(O), u=O.clone().sub(S).normalize(), w=new THREE.Vector3().crossVectors(X,u).normalize();
+      // base ring
+      const len=frac(bs)*D-1.6;
+      const geo=new THREE.ExtrudeGeometry(baseShapes(bs,len),{depth:.55,bevelEnabled:false});
+      geo.translate(0,0,-.275);
+      const bc=new THREE.Color(COL[bs]);if(i!==sel)bc.lerp(grey,.45);const m=addMesh(g,geo,std(bc,i===sel?{emissive:COL[bs],emissiveIntensity:.45}:{}),hi,i);
+      const st0=S.clone().addScaledVector(u,1.6);
+      m.matrixAutoUpdate=false;m.matrix.makeBasis(u,w,X).setPosition(st0);
+      addMesh(g,gCyl.clone(),mB,hi,i).applyMatrix4(cylM(S,st0,.28));
+      // sugar ring
+      const th=i*TW+(s?PHI:0),t=new THREE.Vector3(0,-Math.sin(th),Math.cos(th)),rad=new THREE.Vector3(0,Math.cos(th),Math.sin(th));
+      const sg=new THREE.ExtrudeGeometry(pentShape(0,1.35,0),{depth:.4,bevelEnabled:false});sg.translate(0,0,-.2);
+      const sm=addMesh(g,sg,mS,hi,i);sm.matrixAutoUpdate=false;sm.matrix.makeBasis(X,t,rad).setPosition(S);
+      const oa=S.clone().addScaledVector(X,1.35);addMesh(g,gSph.clone(),mO,hi,i).applyMatrix4(sphM(oa,.34));
+      // phosphate + backbone sticks
+      if(i<b){const P=P_(i,s,yo),Sn=S_(i+1,s,yo);
+        addMesh(g,gSph.clone(),mP,hi,i).applyMatrix4(sphM(P,1.1));
+        const out=new THREE.Vector3(0,P.y-yo,P.z).normalize();
+        for(const o of[out.clone().multiplyScalar(1.5),out.clone().multiplyScalar(-.4).addScaledVector(X,1.2).addScaledVector(t,.8)])addMesh(g,gSph.clone(),mO,hi,i).applyMatrix4(sphM(P.clone().add(o),.42));
+        addMesh(g,gCyl.clone(),mB,hi,i).applyMatrix4(cylM(S,P,.3));addMesh(g,gCyl.clone(),mB,hi,i).applyMatrix4(cylM(P,Sn,.3));}
+      // hydrogen bonds (dashes), drawn once per pair
+      if(s===0){const n=PUR(b1)===PUR('G')&&(b1==='G'||b1==='C')?3:(b1==='C'?3:2);const nb=(b1==='G'||b1==='C')?3:2;
+        const g0=S.clone().addScaledVector(u,frac(b1)*D),g1=O.clone().addScaledVector(u,-frac(COMP[b1])*D);
+        const offs=nb===3?[-1.1,0,1.1]:[-.6,.6];
+        for(const of of offs){const p0=g0.clone().addScaledVector(w,of),p1=g1.clone().addScaledVector(w,of);
+          for(let k=0;k<3;k++){const q0=p0.clone().lerp(p1,k/3+.04),q1=p0.clone().lerp(p1,k/3+.24);addMesh(g,gCyl.clone(),mH,hi,i).applyMatrix4(cylM(q0,q1,.11))}}
+      }
+    }
+  }
+  return g;
+}
+
+function anchors(h,i){
+  const yo=h.yo,b1=h.seq[i],S=S_(i,0,yo),O=S_(i,1,yo),D=S.distanceTo(O),u=O.clone().sub(S).normalize();
+  const f1=frac(b1),f2=frac(COMP[b1]);
+  return [
+    {p:P_(i,0,yo),t:'Phosphate'},
+    {p:S,t:'Sugar (deoxyribose)'},
+    {p:S.clone().addScaledVector(u,1.6+(f1*D-1.6)/2),t:NAME[b1]+(PUR(b1)?' · purine':' · pyrimidine')},
+    {p:O.clone().addScaledVector(u,-(1.6+(f2*D-1.6)/2)),t:NAME[COMP[b1]]+(PUR(COMP[b1])?' · purine':' · pyrimidine')},
+    {p:S.clone().addScaledVector(u,(f1+.04)*D).add(new THREE.Vector3(0,0,0)),t:((b1==='G'||b1==='C')?3:2)+' hydrogen bonds'}
+  ];
+}
+
+function init3d(){
+  renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setClearColor(0x0d0f13);
+  stage.prepend(renderer.domElement);
+  scene=new THREE.Scene();scene.fog=new THREE.Fog(0x0d0f13,100,400);
+  camera=new THREE.PerspectiveCamera(40,1,.5,5000);
+  scene.add(new THREE.HemisphereLight(0xdfe8ff,0x20242b,.75));
+  const dl=new THREE.DirectionalLight(0xffffff,.85);dl.position.set(40,80,120);camera.add(dl);scene.add(camera);
+  controls=new THREE.OrbitControls(camera,renderer.domElement);
+  controls.enableDamping=true;controls.dampingFactor=.08;controls.screenSpacePanning=true;controls.minDistance=10;controls.maxDistance=2200;
+  controls.addEventListener('start',()=>{fly=null});
+  const ro=new ResizeObserver(()=>{const w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()});ro.observe(stage);
+  $('load').remove();
+  rebuild(true);
+  bindPointer();
+  requestAnimationFrame(loop);
+}
+
+function rebuild(resetCam){
+  for(const h of helices){scene.remove(h.g);for(const m of Object.values(h.meshes))m.material.dispose()}
+  if(marks){scene.remove(marks);marks=null}
+  clearDetail();helices=[];
+  if(st.mode==='explore'){helices.push(buildHelix(SP[st.a].seq,0,null,0))}
+  else{const d=new Set(diffs());helices.push(buildHelix(SP[st.a].seq,OFF,d,0),buildHelix(SP[st.b].seq,-OFF,d,1));
+    marks=new THREE.Group();const mm=new THREE.MeshBasicMaterial({color:COL.X,transparent:true,opacity:.55});
+    for(const i of d){const m=new THREE.Mesh(gCyl,mm);m.applyMatrix4(cylM(new THREE.Vector3(xAt(i),-OFF+RP+2,0),new THREE.Vector3(xAt(i),OFF-RP-2,0),.35));marks.add(m)}
+    scene.add(marks)}
+  for(const h of helices)scene.add(h.g);
+  if(resetCam)home(); else if(st.sel)select(st.sel.h,st.sel.i,false);
+}
+function clearDetail(){if(detail){scene.remove(detail);for(const g of dGeoms)g.dispose();dGeoms.length=0;detail=null}for(const h of helices)hideRange(h,null)}
+
+let fly=null;
+function flyTo(target,pos,ms=1000){
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(reduce){controls.target.copy(target);camera.position.copy(pos);return}
+  fly={t0:performance.now(),ms,ft:controls.target.clone(),fp:camera.position.clone(),tt:target,tp:pos};
+}
+function home(){
+  const i=st.sel?st.sel.i:30, x=xAt(i), d=st.mode==='compare'?150:110;
+  flyTo(new THREE.Vector3(x,0,0),new THREE.Vector3(x-d*.35,d*.28,d),900);
+}
+function fitAll(){const L=N*RISE;flyTo(new THREE.Vector3(0,0,0),new THREE.Vector3(0,L*.15,L*1.15),1100)}
+
+function select(h,i,move=true){
+  st.sel={h,i};
+  clearDetail();
+  const a=Math.max(0,i-4),b=Math.min(N-1,i+4);
+  detail=new THREE.Group();
+  helices.forEach((hx,k)=>{hideRange(hx,a,b);detail.add(buildDetail(hx,k,a,b,i))});
+  scene.add(detail);
+  if(move){
+    const hx=helices[h],S=S_(i,0,hx.yo),O=S_(i,1,hx.yo),mid=S.clone().add(O).multiplyScalar(.5),ch=O.clone().sub(S).normalize();
+    const perp=new THREE.Vector3().crossVectors(X,ch).normalize();
+    const rel=new THREE.Vector3(0,mid.y-hx.yo,mid.z);if(perp.dot(rel)<0)perp.negate();
+    const dist=st.mode==='compare'?54:46;
+    const pos=mid.clone().addScaledVector(perp,dist*.72).addScaledVector(X,dist*.62).add(new THREE.Vector3(0,dist*.12,0));
+    flyTo(mid,pos,1100);
+  }
+  $('scrub').value=i+1;$('scrubN').textContent='bp '+(i+1);
+  $('bBack').hidden=false;$('hint').hidden=true;
+  renderPanel();markTrack();
+}
+function deselect(){st.sel=null;clearDetail();$('bBack').hidden=true;$('hint').hidden=false;renderPanel();markTrack()}
+
+/* labels */
+const tags=$('tags');
+const lines=$('lines');
+function updateTags(){
+  const w=stage.clientWidth,h=stage.clientHeight;let html='',svg='';
+  const pr=(p)=>{const v=p.clone().project(camera);return v.z>1?null:[(v.x+1)/2*w,(1-v.y)/2*h]};
+  if(st.sel&&camera.position.distanceTo(controls.target)<140){
+    const hx=helices[st.sel.h];
+    const L=anchors(hx,st.sel.i).map(a=>({t:a.t,q:pr(a.p)})).filter(a=>a.q&&a.q[0]>0&&a.q[0]<w&&a.q[1]>0&&a.q[1]<h);
+    if(L.length){
+      const cx=L.reduce((s,a)=>s+a.q[0],0)/L.length;
+      const narrow=w<520, gap=narrow?26:28;
+      const sides=[[],[]];
+      for(const a of L){a.s=narrow?(a.q[0]<w/2?1:0):(a.q[0]<cx?0:1);sides[a.s].push(a)}
+      for(const s of [0,1]){
+        const arr=sides[s].sort((a,b)=>a.q[1]-b.q[1]);
+        const colX=s?Math.max(...arr.map(a=>a.q[0]))+60:Math.min(...arr.map(a=>a.q[0]))-60;
+        let y=-1e9;for(const a of arr){a.y=Math.max(a.q[1],y+gap);y=a.y;a.x=narrow?(s?Math.min(colX,w-150):Math.max(colX,150)):Math.max(8,Math.min(w-8,colX))}
+        const over=arr.length?arr[arr.length-1].y-(h-60):0;if(over>0)for(const a of arr)a.y-=over;
+      }
+      for(const a of L){
+        svg+=`<line x1="${a.q[0]}" y1="${a.q[1]}" x2="${a.x}" y2="${a.y}" stroke="#fff" stroke-opacity=".7" stroke-width="1.2"/><circle cx="${a.q[0]}" cy="${a.q[1]}" r="3.5" fill="#fff" stroke="#000" stroke-opacity=".6"/>`;
+        html+=`<div class="tag ${a.s?'':'L'}" style="left:${a.x}px;top:${a.y}px">${esc(a.t)}</div>`;
+      }
+    }
+  }
+  if(st.mode==='compare'){
+    const x=controls.target.x;
+    helices.forEach((hx,k)=>{const q=pr(new THREE.Vector3(x,hx.yo+(k?-1:1)*(RP+5),0));const name=SP[k?st.b:st.a].name;if(q&&!st.sel)html+=`<div class="tag sp" style="left:${Math.max(8,Math.min(w-160,q[0]-60))}px;top:${q[1]}px">${esc(name)}</div>`});
+  }
+  if(html!==tags._h){tags.innerHTML=html;tags._h=html}
+  if(svg!==lines._h){lines.innerHTML=svg;lines._h=svg}
+}
+
+function loop(t){
+  if(fly){const k=Math.min(1,(t-fly.t0)/fly.ms),e=k<.5?4*k*k*k:1-(-2*k+2)**3/2;controls.target.lerpVectors(fly.ft,fly.tt,e);camera.position.lerpVectors(fly.fp,fly.tp,e);if(k>=1)fly=null}
+  controls.update();
+  const d=camera.position.distanceTo(controls.target);scene.fog.near=d*.7;scene.fog.far=d*2.6+60;
+  renderer.render(scene,camera);updateTags();
+  requestAnimationFrame(loop);
+}
+
+/* picking */
+const ray=new THREE.Raycaster(),ndc=new THREE.Vector2();
+function pick(e){
+  const r=renderer.domElement.getBoundingClientRect();ndc.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);
+  ray.setFromCamera(ndc,camera);
+  const objs=[];for(const h of helices)objs.push(h.meshes.bases,h.meshes.sug,h.meshes.pho);if(detail)detail.traverse(o=>{if(o.isMesh)objs.push(o)});
+  const hit=ray.intersectObjects(objs,false)[0];if(!hit)return null;
+  if(hit.object.isInstancedMesh){const id=hit.instanceId;return {h:hit.object.userData.h,i:Math.floor(id/2)}}
+  return {h:hit.object.userData.h,i:hit.object.userData.i};
+}
+function bindPointer(){
+  const el=renderer.domElement,tip=$('tip');let down=null,last=0;
+  el.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY]});
+  el.addEventListener('pointerup',e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<5&&e.button===0){const p=pick(e);if(p)select(p.h,p.i)}down=null});
+  el.addEventListener('pointermove',e=>{const n=performance.now();if(n-last<50||e.buttons)return;last=n;const p=pick(e);
+    if(!p){tip.style.display='none';el.style.cursor='';return}
+    el.style.cursor='pointer';const s=helices[p.h].seq,b=s[p.i],{k,c}=codonOf(s,p.i);
+    const r=stage.getBoundingClientRect();tip.style.display='block';
+    tip.textContent=`${st.mode==='compare'?SP[p.h?st.b:st.a].name+' · ':''}${b}–${COMP[b]} · bp ${p.i+1} · codon ${k+1} ${c} (${AA3[tr(c)]})`;
+    tip.style.left=Math.min(e.clientX-r.left+14,r.width-tip.offsetWidth-8)+'px';tip.style.top=(e.clientY-r.top+14)+'px'});
+  el.addEventListener('pointerleave',()=>{tip.style.display='none'});
+}
+
+/* ---------- panel ---------- */
+function bchip(b){return `<span class="b b${b}">${b}</span>`}
+function codonHTML(c,off){return [...c].map((x,j)=>j===off?`<u>${x}</u>`:x).join('')}
+const LEGEND=`<h3>What you are looking at</h3><ul class="legend">
+<li><span class="dot" style="background:var(--P)"></span><span><b>Phosphate</b> links one sugar to the next, forming the backbone. Its negative charge makes DNA acidic.</span></li>
+<li><span class="dot" style="background:var(--S)"></span><span><b>Deoxyribose sugar</b>, a five-atom ring (red dot is its oxygen). Each base hangs off one.</span></li>
+<li><span class="dot" style="background:linear-gradient(90deg,var(--A) 50%,var(--G) 50%)"></span><span><b>Purines</b> A and G have a double ring.</span></li>
+<li><span class="dot" style="background:linear-gradient(90deg,var(--T) 50%,var(--C) 50%)"></span><span><b>Pyrimidines</b> T and C have a single ring. A always pairs with T, G with C.</span></li>
+<li><span class="dot" style="background:#fff;border:1px solid var(--line)"></span><span><b>Hydrogen bonds</b> hold each pair together: two for A–T, three for G–C.</span></li></ul>`;
+function composition(s){const c={A:0,T:0,G:0,C:0};for(const b of s)c[b]++;return c}
+function renderPanel(){
+  const p=$('panel');let h='';
+  if(st.mode==='explore'){
+    const sp=SP[st.a],s=sp.seq;
+    if(st.sel){const i=st.sel.i,b=s[i],{k,c,off}=codonOf(s,i),aa=tr(c),nb=(b==='G'||b==='C')?3:2;
+      h+=`<div class="small">${esc(sp.name)} · ${esc(sp.gene)}</div><h2 style="margin:4px 0 0">Base pair ${i+1} of ${N}</h2>
+      <div class="pair">${bchip(b)}<span style="font-size:22px">${nb===3?'≡':'='}</span>${bchip(COMP[b])}<span class="hb">${nb} hydrogen bonds</span></div>
+      <dl><dt>Coding strand</dt><dd>${NAME[b]}, ${PUR(b)?'purine (double ring)':'pyrimidine (single ring)'}</dd>
+      <dt>Partner strand</dt><dd>${NAME[COMP[b]]}, ${PUR(COMP[b])?'purine':'pyrimidine'}</dd>
+      <dt>Codon ${k+1}</dt><dd><span class="codon">${codonHTML(c,off)}</span> → ${AAN[aa]} (${AA3[aa]})</dd>
+      <dt>In the protein</dt><dd>${resLabel(k)}</dd></dl>
+      <p class="small">Every three bases on the coding strand spell one amino acid. Use the arrow keys to step to the next pair.</p>`;
+    } else {const c=composition(s),gc=100*(c.G+c.C)/N;
+      h+=`<div class="small">${esc(sp.latin)}</div><h2 style="margin:4px 0 6px">${esc(sp.name)} ${esc(sp.gene)}</h2>
+      <p style="margin:0 0 6px">${N} base pairs that encode the ${N/3-2} amino acids of beta-globin, one of the two protein chains in hemoglobin.</p>
+      <div class="stats"><div class="stat"><b>${N}</b><span>base pairs</span></div><div class="stat"><b>${gc.toFixed(1)}%</b><span>G–C pairs</span></div>
+      <div class="stat"><b>${(N/10.5).toFixed(0)}</b><span>helical turns</span></div><div class="stat"><b>${(N*0.34).toFixed(0)} nm</b><span>length if stretched</span></div></div>
+      <div class="small">Bases: ${['A','T','G','C'].map(b=>`${bchip(b)} ${c[b]}`).join(' &nbsp; ')}</div>`}
+  } else {
+    const A=SP[st.a],B=SP[st.b],cs=compareStats();
+    if(st.sel){const i=st.sel.i,ca=codonOf(A.seq,i),cb=codonOf(B.seq,i),same=A.seq[i]===B.seq[i],aa=tr(ca.c),ab=tr(cb.c);
+      h+=`<h2 style="margin:0">Base pair ${i+1} of ${N}</h2><div class="small">Codon ${ca.k+1}, ${resLabel(ca.k)}</div>
+      <dl style="grid-template-columns:auto 1fr 1fr;margin-top:12px"><dt></dt><dd><b>${esc(A.name)}</b></dd><dd><b>${esc(B.name)}</b></dd>
+      <dt>Base</dt><dd>${bchip(A.seq[i])}–${bchip(COMP[A.seq[i]])}</dd><dd>${bchip(B.seq[i])}–${bchip(COMP[B.seq[i]])}</dd>
+      <dt>Codon</dt><dd class="codon">${codonHTML(ca.c,ca.off)}</dd><dd class="codon">${codonHTML(cb.c,cb.off)}</dd>
+      <dt>Amino acid</dt><dd>${AA3[aa]}</dd><dd>${AA3[ab]}</dd></dl>
+      <div class="verdict ${same?'':'d'}">${same?'Same base in both species.':(aa===ab?`<b>Different base, same protein.</b> Both codons code for ${AAN[aa].toLowerCase()}, so this is a silent change.`:`<b>Different base, different protein.</b> ${AAN[aa]} becomes ${AAN[ab].toLowerCase()} at this position.`)}${!same?` ${PUR(A.seq[i])===PUR(B.seq[i])?'It is a transition (purine to purine or pyrimidine to pyrimidine), the more common kind of mutation.':'It is a transversion (purine swapped for pyrimidine).'}`:''}</div>
+      <p class="small">Use the arrow keys to step along, or click a pink bar to jump to a difference.</p>`;
+    }
+    h+=`${st.sel?'<h3>Whole gene</h3>':''}<div class="small">${esc(A.name)} vs ${esc(B.name)}, beta-globin coding DNA</div>
+    <div class="big" style="margin-top:6px">${cs.sim.toFixed(1)}%</div><div>of DNA bases are identical</div>
+    <div class="bar"><i style="width:${cs.sim}%"></i></div>
+    <div class="stats"><div class="stat"><b>${cs.d.length}</b><span>bases differ</span></div><div class="stat"><b>${cs.aaSim.toFixed(1)}%</b><span>protein identity</span></div>
+    <div class="stat"><b>${cs.cod.length-cs.ns.length}</b><span>silent codon changes</span></div><div class="stat"><b>${cs.ns.length}</b><span>amino acids changed</span></div></div>
+    ${cs.d.length?`<p class="small" style="margin:0 0 10px">${cs.ts} transitions and ${cs.tv} transversions.</p>`:''}
+    ${cs.ns.length?`<h3>Amino acid changes (click to fly there)</h3><div class="chips">${cs.ns.map(c=>`<button class="chip" data-i="${c.k*3}">${AA3[c.aa]}${c.k}${AA3[c.ab]}</button>`).join('')}</div>`:''}
+    ${cs.d.length&&!cs.ns.length?`<h3>Differences (click to fly there)</h3><div class="chips">${cs.d.map(i=>`<button class="chip" data-i="${i}">bp ${i+1}</button>`).join('')}</div>`:''}
+    ${!cs.d.length?'<p>These two sequences are identical. Pick a different pair of species above.</p>':''}`;
+  }
+  h+=LEGEND;
+  p.innerHTML=h;
+}
+$('panel').addEventListener('click',e=>{const c=e.target.closest('.chip');if(!c)return;let i=+c.dataset.i;const d=diffs();const near=d.find(x=>x>=i&&x<i+3);select(0,near??i)});
+
+/* ---------- sequence track ---------- */
+function renderTrack(){
+  const A=SP[st.a].seq,cmp=st.mode==='compare',B=cmp?SP[st.b].seq:null;let h='';
+  const span=(s,i,x)=>`<span class="s ${s[i]}${(i%3===2)?' c3':''}${x===1?' x':''}${x===2?' m':''}" data-i="${i}" data-h="${s===A?0:1}">${s[i]}</span>`;
+  for(let r=0;r<N;r+=60){
+    h+=`<div class="row"><div class="n">${r+1}</div><div class="lines">`;
+    if(cmp){
+      let la='',lb='',mk='';for(let i=r;i<Math.min(N,r+60);i++){const x=A[i]!==B[i];la+=span(A,i,x?1:0);lb+=span(B,i,x?1:0);mk+=`<span class="s${(i%3===2)?' c3':''}" style="cursor:default">${x?'▼':'&nbsp;'}</span>`}
+      h+=`<div class="ln mk"><span class="who"></span>${mk}</div><div class="ln"><span class="who">${esc(SP[st.a].name.split(',')[0])}</span>${la}</div><div class="ln"><span class="who">${esc(SP[st.b].name.split(',')[0])}</span>${lb}</div>`;
+    } else {let la='';for(let i=r;i<Math.min(N,r+60);i++)la+=span(A,i,0);h+=`<div class="ln">${la}</div>`}
+    h+='</div></div>';
+  }
+  $('track').innerHTML=h;
+  $('trackT').textContent=cmp?'Aligned sequences':'Coding sequence';
+  $('trackS').textContent=cmp?'Pink marks every base that differs. Groups of three are codons. Click any base to fly to it in 3D.':'Coding strand, read 5′ to 3′ in codons of three. Click any base to fly to it in 3D.';
+  markTrack();
+}
+function markTrack(){for(const e of $('track').querySelectorAll('.on'))e.classList.remove('on');if(st.sel)for(const e of $('track').querySelectorAll(`[data-i="${st.sel.i}"]`))e.classList.add('on')}
+$('track').addEventListener('click',e=>{const s=e.target.closest('.s[data-i]');if(!s)return;select(+s.dataset.h||0,+s.dataset.i);stage.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'})});
+
+function renderSrc(){$('src').innerHTML=Object.values(SP).map(s=>`<div><b>${esc(s.name)}</b> <i class="small">${esc(s.latin)}</i><br><span class="small">${esc(s.note)}</span><br><a href="https://www.ncbi.nlm.nih.gov/nuccore/${esc(s.acc)}" target="_blank" rel="noopener">${esc(s.acc)}</a></div>`).join('')}
+
+/* ---------- controls ---------- */
+function setMode(m,fromHash){
+  st.mode=m;$('mExplore').setAttribute('aria-pressed',m==='explore');$('mCompare').setAttribute('aria-pressed',m==='compare');
+  $('lB').hidden=m!=='compare';$('lAt').textContent=m==='compare'?'First species':'Species';
+  if(!fromHash){try{history.replaceState(null,'','#'+m)}catch(e){}}
+  st.sel=null;$('bBack').hidden=true;$('hint').hidden=false;
+  if(renderer)rebuild(true);renderPanel();renderTrack();
+}
+$('mExplore').onclick=()=>setMode('explore');$('mCompare').onclick=()=>setMode('compare');
+$('spA').onchange=e=>{st.a=e.target.value;if(renderer)rebuild(false);renderPanel();renderTrack()};
+$('spB').onchange=e=>{st.b=e.target.value;if(renderer)rebuild(false);renderPanel();renderTrack()};
+$('bFit').onclick=()=>{deselect();fitAll()};
+$('bBack').onclick=()=>{const i=st.sel.i;deselect();const x=xAt(i),d=st.mode==='compare'?150:110;flyTo(new THREE.Vector3(x,0,0),new THREE.Vector3(x-d*.35,d*.28,d),900)};
+$('scrub').oninput=e=>{const i=+e.target.value-1;$('scrubN').textContent='bp '+(i+1);if(!renderer)return;const dx=xAt(i)-controls.target.x;fly=null;controls.target.x+=dx;camera.position.x+=dx};
+addEventListener('keydown',e=>{if(!st.sel||/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))return;if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();const i=Math.max(0,Math.min(N-1,st.sel.i+(e.key==='ArrowRight'?1:-1)));select(st.sel.h,i)}else if(e.key==='Escape')$('bBack').click()});
+addEventListener('hashchange',()=>{const m=location.hash==='#compare'?'compare':'explore';if(m!==st.mode)setMode(m,true)});
+
+st.mode=location.hash==='#compare'?'compare':'explore';
+setMode(st.mode,true);renderSrc();
+if(window.THREE&&THREE.OrbitControls){try{init3d()}catch(err){$('load').textContent='3D could not start in this browser (WebGL is needed). The sequence tools below still work.'}}
+else $('load').textContent='The 3D library did not load. Check your connection and reload.';
+}
+</script>
+</body>
+</html>
