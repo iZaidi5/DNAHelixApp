@@ -35,4 +35,4 @@ The helix shape is a simplified B-form model (10.5 base pairs per turn, 3.4 Å b
 
 ## Files
 
-`index.html` is the app. `template.html` is the same page with a `__SEQS__` placeholder, and `seqs.json` has the sequences that get dropped into it. If you want to add a species, add it to `seqs.json` and rebuild `index.html` from the template.
+`index.html` is the app. `template.html` is the same page with a `__SEQS__` placeholder, and `seqs.json` has the sequences that get dropped into it. To add a species, put its sequence in `seqs.json`, add an entry to the `SP` list near the top of the script in `template.html`, then rebuild `index.html`.
